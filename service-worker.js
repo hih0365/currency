@@ -1,5 +1,6 @@
-const CACHE_NAME = 'currency-app-v1';
-const APP_SHELL = [
+const CACHE_NAME = 'currency-converter-v1';
+const CORE_ASSETS = [
+  './',
   './index.html',
   './manifest.json',
   './icon-192.png',
@@ -9,7 +10,7 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -23,19 +24,21 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Cache-first for the app shell; network passthrough for the exchange-rate API.
 self.addEventListener('fetch', (event) => {
-  const req = event.request;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return; // let API calls hit the network directly
 
-  // 환율 API는 항상 네트워크에서 최신값을 시도하고, 실패 시에만 캐시 사용
-  if (req.url.includes('open.er-api.com')) {
-    event.respondWith(
-      fetch(req).catch(() => caches.match(req))
-    );
-    return;
-  }
-
-  // 앱 셸(HTML/CSS/JS/아이콘)은 캐시 우선, 없으면 네트워크
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req))
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          return response;
+        })
+        .catch(() => cached);
+    })
   );
 });
